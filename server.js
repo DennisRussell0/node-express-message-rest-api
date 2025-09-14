@@ -22,59 +22,132 @@ app.get("/", (req, res) => {
 });
 
 app.get("/messages", async (req, res) => {
-  const messages = await readMessages();
-  res.json(messages);
+  try {
+    let messages = await readMessages();
+
+    if (req.query.search) {
+      const search = req.query.search.toLowerCase();
+      messages = messages.filter(message => message.text.toLowerCase().includes(search));
+    }
+    
+    if (req.query.sender) {
+      const sender = req.query.sender.toLowerCase();
+      messages = messages.filter(message => message.sender && message.sender.toLowerCase().includes(sender));
+    }
+    
+    if (req.query.sort === "-date" ) {
+      messages.sort((a, b) => new Date(b.date) - new Date(a.date));
+    } else {
+      messages.sort((a, b) => new Date(a.date) - new Date(b.date));
+    }
+
+    const page = parseInt(req.query.page) || 1;
+    const limit = parseInt(req.query.limit) || messages.length;
+    const start = (page - 1) * limit;
+    const end = start + limit;
+    const paginatedMessages = messages.slice(start, end);
+
+    res.json({
+      total: messages.length,
+      page,
+      limit,
+      data: paginatedMessages
+    });
+  } catch (error) {
+    res.status(500).json({error: "Something went wrong."})
+  }
 });
 
 app.get("/messages/:id", async (req, res) => {
-  const messages = await readMessages();
-  const messageId = req.params.id;
-  const message = messages.find((m) => m.id === messageId);
-  res.json(message);
+  try {
+    const messages = await readMessages();
+    const messageId = req.params.id;
+    const message = messages.find((m) => m.id === messageId);
+
+    if (!message) {
+      return res.status(404).json({ error: "Message not found." });
+    }
+
+    res.json(message);
+  } catch (error) {
+    res.status(500).json({error: "Something went wrong."})
+  }
 });
 
 app.post("/messages", async (req, res) => {
-  const messages = await readMessages();
-  const { text, sender } = req.body;
+  try {
+    const messages = await readMessages();
+    const { text, sender } = req.body;
 
-  const newMessage = {
-    id: randomUUID(),
-    date: new Date().toISOString(),
-    text,
-    sender,
-  };
+    const newMessage = {
+      id: randomUUID(),
+      date: new Date().toISOString(),
+      text,
+      sender,
+    };
 
-  messages.push(newMessage);
-  await writeMessages(messages);
-  res.json(newMessage);
+    messages.push(newMessage);
+
+    if (!text || !sender) {
+      return res.status(400).json({ error: "'text' and 'sender' required." });
+    }
+
+    await writeMessages(messages);
+
+    res.status(201).json(newMessage);
+  } catch (error) {
+    res.status(500).json({error: "Something went wrong."})
+  }
 });
 
 app.put("/messages/:id", async (req, res) => {
-  const messages = await readMessages();
-  const messageId = req.params.id;
-  const message = messages.find((m) => m.id === messageId);
+  try {
+    const messages = await readMessages();
+    const messageId = req.params.id;
+    const message = messages.find((m) => m.id === messageId);
 
-  const { text, sender } = req.body;
-  message.text = text;
-  message.sender = sender;
+    const { text, sender } = req.body;
 
-  writeMessages(messages);
-  res.json(message);
+    if (!message) {
+      return res.status(404).json({ error: "Message not found." });
+    }
+    if (!text || !sender) {
+      return res.status(400).json({ error: "'text' and 'sender' required." });
+    }
+
+    message.text = text;
+    message.sender = sender;
+
+    writeMessages(messages);
+
+    res.json(message);
+  } catch (error) {
+    res.status(500).json({error: "Something went wrong."})
+  }
 });
 
 app.delete("/messages/:id", async (req, res) => {
-  const messages = await readMessages();
-  const messageId = req.params.id;
+  try {
+    const messages = await readMessages();
+    const messageId = req.params.id;
 
-  const deletedMessage = messages.find((m) => m.id === messageId);
-  const updatedMessages = messages.filter((m) => m.id !== messageId);
+    const deletedMessage = messages.find((m) => m.id === messageId);
 
-  await writeMessages(updatedMessages);
+    if (!deletedMessage) {
+      return res.status(404).json({ error: "Message not found." });
+    }
 
-  res.json({
-    message: "Message deleted succesfully",
-    deletedMessage,
-  });
+    const updatedMessages = messages.filter((m) => m.id !== messageId);
+
+    await writeMessages(updatedMessages);
+
+    res.json({
+      message: "Message deleted succesfully",
+      deletedMessage,
+    });
+  } catch (error) {
+    res.status(500).json({ error: "Something went wrong." })
+  }
 });
 
 app.listen(PORT, () => {
